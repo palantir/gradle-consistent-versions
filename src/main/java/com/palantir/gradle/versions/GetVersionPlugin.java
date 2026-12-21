@@ -23,9 +23,11 @@ import com.google.common.base.Splitter;
 import com.google.common.collect.Iterables;
 import com.palantir.gradle.versions.ConsistentVersionsPlugin.GcvAttributes;
 import groovy.lang.Closure;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import org.gradle.api.GradleException;
@@ -48,6 +50,8 @@ public abstract class GetVersionPlugin implements Plugin<Project> {
     private static final Logger log = Logging.getLogger(GetVersionPlugin.class);
     private static final GradleVersion GRADLE_9 = GradleVersion.version("9.0");
     static final String GET_VERSIONS_CONFIGURATION_NAME = "gcvGetVersions";
+    private static final ThreadLocal<Set<Project>> RESOLVING_PROJECTS = ThreadLocal.withInitial(HashSet::new);
+    private static final ThreadLocal<String> RECURSIVE_CALL_ERROR = new ThreadLocal<>();
 
     @Nested
     protected abstract GcvAttributes getAttributes();
@@ -137,24 +141,44 @@ public abstract class GetVersionPlugin implements Plugin<Project> {
                 configuration time\
                 """, group, name, configuration.getName()));
         }
-
-        List<ModuleVersionIdentifier> list =
-                configuration.getIncoming().getResolutionResult().getAllComponents().stream()
-                        .map(ResolvedComponentResult::getModuleVersion)
-                        .filter(item ->
-                                item.getGroup().equals(group) && item.getName().equals(name))
-                        .collect(toList());
-
-        if (list.isEmpty()) {
-            return Optional.empty();
+        if (!RESOLVING_PROJECTS.get().add(project)) {
+            String message = String.format("""
+                Cannot call getVersion("%s", "%s", configurations.%s) while getVersion is already resolving a \
+                configuration for project '%s'. This usually means getVersion is called from a dependency resolution \
+                rule such as resolutionStrategy.eachDependency, which re-enters resolution of the same project. \
+                Use a dependency constraint or resolutionStrategy.force instead.\
+                """, group, name, configuration.getName(), project.getPath());
+            RECURSIVE_CALL_ERROR.set(message);
+            throw new GradleException(message);
         }
 
-        if (list.size() > 1) {
-            throw new GradleException(
-                    String.format("Multiple modules matching '%s:%s' in %s: %s", group, name, configuration, list));
-        }
+        try {
+            List<ModuleVersionIdentifier> list =
+                    configuration.getIncoming().getResolutionResult().getAllComponents().stream()
+                            .map(ResolvedComponentResult::getModuleVersion)
+                            .filter(item -> item.getGroup().equals(group)
+                                    && item.getName().equals(name))
+                            .collect(toList());
 
-        return Optional.of(Iterables.getOnlyElement(list).getVersion());
+            String recursiveCallError = RECURSIVE_CALL_ERROR.get();
+            if (recursiveCallError != null) {
+                throw new GradleException(recursiveCallError);
+            }
+
+            if (list.isEmpty()) {
+                return Optional.empty();
+            }
+
+            if (list.size() > 1) {
+                throw new GradleException(
+                        String.format("Multiple modules matching '%s:%s' in %s: %s", group, name, configuration, list));
+            }
+
+            return Optional.of(Iterables.getOnlyElement(list).getVersion());
+        } finally {
+            RECURSIVE_CALL_ERROR.remove();
+            RESOLVING_PROJECTS.get().remove(project);
+        }
     }
 
     private static GradleException notFound(String group, String name, Configuration configuration) {

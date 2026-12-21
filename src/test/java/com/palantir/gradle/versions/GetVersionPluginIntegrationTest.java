@@ -22,6 +22,8 @@ import com.palantir.gradle.testing.execution.GradleInvoker;
 import com.palantir.gradle.testing.execution.InvocationResult;
 import com.palantir.gradle.testing.junit.DisabledConfigurationCache;
 import com.palantir.gradle.testing.junit.GradlePluginTests;
+import com.palantir.gradle.testing.maven.MavenArtifact;
+import com.palantir.gradle.testing.maven.MavenRepo;
 import com.palantir.gradle.testing.project.RootProject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,5 +100,28 @@ class GetVersionPluginIntegrationTest {
             Not allowed to call gradle-consistent-versions's \
             getVersion("com.google.guava", "guava", configurations.gcvGetVersions) at configuration time\
             """);
+    }
+
+    @Test
+    void get_version_called_from_each_dependency_gives_clear_error(
+            GradleInvoker gradle, RootProject project, MavenRepo repo) {
+        repo.publish(MavenArtifact.of("com.example:foo:1.0"));
+        project.buildGradle().plugins().add("java");
+        project.buildGradle().append("""
+            repositories { maven { url uri("%s") } }
+            dependencies { implementation 'com.example:foo' }
+            configurations.all {
+                resolutionStrategy.eachDependency { details ->
+                    if (details.requested.name == 'foo') {
+                        details.useVersion getVersion('com.example:foo')
+                    }
+                }
+            }
+            tasks.register('resolveIt') { doLast { configurations.runtimeClasspath.resolve() } }
+            """, repo.path());
+        project.file("versions.props").overwrite("com.example:foo = 1.0");
+
+        InvocationResult result = gradle.withArgs("resolveIt").buildsWithFailure();
+        assertThat(result).output().contains("Cannot call getVersion");
     }
 }
