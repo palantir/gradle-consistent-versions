@@ -16,6 +16,7 @@
 
 package com.palantir.gradle.versions;
 
+import com.google.common.collect.ImmutableMap;
 import com.palantir.gradle.utils.projectdependency.ProjectDependencyUtils;
 import groovy.lang.GString;
 import java.lang.reflect.InvocationTargetException;
@@ -28,11 +29,13 @@ import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.artifacts.ProjectDependency;
 import org.gradle.api.artifacts.dsl.DependencyConstraintHandler;
+import org.gradle.api.artifacts.dsl.DependencyFactory;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.attributes.AttributeContainer;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
+import org.gradle.util.GradleVersion;
 
 @SuppressWarnings("UnstableApiUsage")
 final class GradleWorkarounds {
@@ -150,6 +153,22 @@ final class GradleWorkarounds {
 
             alreadyVisited.add(projectPath);
         }
+    }
+
+    private static final GradleVersion DEPENDENCY_FACTORY_PROJECT_DEPENDENCY_VERSION = GradleVersion.version("9.5.0");
+
+    /**
+     * Gradle 9.5 introduced {@link DependencyFactory#createProjectDependency(String)} and deprecated passing a
+     * {@link Project} to {@link DependencyHandler#create(Object)}. Use the new API when available, falling back to the
+     * (non-deprecated) map-based {@link DependencyHandler#project(java.util.Map)} notation on older Gradle versions that
+     * this plugin still supports.
+     */
+    @SuppressWarnings("for-rollout:InvalidLink")
+    static ProjectDependency createProjectDependency(Project project, String projectPath) {
+        if (GradleVersion.current().compareTo(DEPENDENCY_FACTORY_PROJECT_DEPENDENCY_VERSION) >= 0) {
+            return project.getDependencyFactory().createProjectDependency(projectPath);
+        }
+        return (ProjectDependency) project.getDependencies().project(ImmutableMap.of("path", projectPath));
     }
 
     private GradleWorkarounds() {}
