@@ -127,8 +127,8 @@ public abstract class VersionsPropsPlugin implements Plugin<Project> {
 
     private static ProjectDependency createDepOnRootConstraintsConfiguration(
             Project project, GcvAttributes gcvAttributes, String capability) {
-        ProjectDependency projectDep =
-                ((ProjectDependency) project.getDependencies().create(project.getRootProject()));
+        ProjectDependency projectDep = GradleWorkarounds.createProjectDependency(
+                project, project.getRootProject().getPath());
         projectDep.capabilities(capabilities -> capabilities.requireCapability(capability));
         projectDep.attributes(gcvAttributes::configureGcvBaseAttributes);
         return projectDep;

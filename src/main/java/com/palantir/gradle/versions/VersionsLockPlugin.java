@@ -260,8 +260,7 @@ public abstract class VersionsLockPlugin implements Plugin<Project> {
                     conf.setCanBeResolved(false);
                 });
 
-        ProjectDependency locksDependency =
-                (ProjectDependency) project.getDependencies().create(project);
+        ProjectDependency locksDependency = GradleWorkarounds.createProjectDependency(project, project.getPath());
         locksDependency.capabilities(moduleDependencyCapabilitiesHandler ->
                 moduleDependencyCapabilitiesHandler.requireCapabilities(GCV_LOCKS_CAPABILITY));
         locksDependency.attributes(getGcvAttributes()::configureGcvBaseAttributes);
@@ -518,8 +517,7 @@ public abstract class VersionsLockPlugin implements Plugin<Project> {
     /** Create a dependency requiring capabilities for the listed scope. */
     private static Dependency createDependencyOnProjectWithScope(
             Project project, GcvScope scope, GcvBuildPath gcvBuildPath) {
-        ProjectDependency projectDependency =
-                (ProjectDependency) project.getDependencies().create(project);
+        ProjectDependency projectDependency = GradleWorkarounds.createProjectDependency(project, project.getPath());
         projectDependency.capabilities(moduleDependencyCapabilitiesHandler ->
                 moduleDependencyCapabilitiesHandler.requireCapabilities(capabilityFor(project, scope)));
         projectDependency.attributes(
